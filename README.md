@@ -38,8 +38,9 @@ bamtest --spec
 # Run all integration tests
 bamtest --it
 
-# Run tests from pre-built assemblies
-bamtest --ut --assemblyDir=~/.bam/build/Debug/
+# Run tests from pre-built assemblies (a folder holding the built *tests.dll files,
+# for example the per-project output folders bamtk's run-tests.sh builds into)
+bamtest --ut --assemblyDir=<folder with *tests.dll>
 
 # Interactive menu
 bamtest
@@ -64,7 +65,7 @@ dotnet run --project submodules/bamtest/bamtest/bamtest.csproj -- --spec
 dotnet run --project submodules/bamtest/bamtest/bamtest.csproj -- --it
 
 # Run tests from pre-built assemblies
-dotnet run --project submodules/bamtest/bamtest/bamtest.csproj -- --ut --assemblyDir=~/.bam/build/Debug/
+dotnet run --project submodules/bamtest/bamtest/bamtest.csproj -- --ut --assemblyDir=<folder with *tests.dll>
 ```
 
 Note: when using `dotnet run`, arguments after `--` are passed to bamtest.
