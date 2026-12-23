@@ -51,7 +51,7 @@ public class TestProjectResultShould : UnitTestMenuContainer
             because.ItsTrue("the last test line is the second test", outcome.Result.LastTestLine == LastTest);
             because.ItsTrue("the report names the exit code, the missing summary, the last test and the crash, got " + outcome.Line,
                 outcome.Line == "x.tests: [FAIL] 0 passed, 0 failed (0.0s) (exit -1073741571; no Test Summary line; last test: \"" + LastTest
-                + "\"; last output: \"Unhandled exception. System.StackOverflowException\")");
+                + "\"; last error: \"Unhandled exception. System.StackOverflowException\")");
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -138,15 +138,62 @@ public class TestProjectResultShould : UnitTestMenuContainer
     [UnitTest]
     public void NameTheLastOutputWhenTheProcessWentOnAfterTheSummary()
     {
-        After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine }, new[] { "Unhandled exception. System.ObjectDisposedException" }, 134)))
-        .When<TrackedRun>("runs a project that prints its summary and then crashes", (run, reg) => Track(run))
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine, "Disposing the host" }, new[] { "Unhandled exception. System.ObjectDisposedException" }, 134)))
+        .When<TrackedRun>("runs a project that prints its summary, more output, and then crashes", (run, reg) => Track(run))
         .TheTest
         .ShouldPass<DescribedOutcome>((because, outcome) =>
         {
             because.ItsTrue("output followed the summary", outcome.Result.OutputAfterSummary);
-            because.ItsTrue("the report names the crash after the summary, got " + outcome.Line,
+            because.ItsTrue("the report names the output after the summary and the crash, got " + outcome.Line,
                 outcome.Line == "x.tests: [FAIL] 52 passed, 0 failed (0.0s) (exit 134; last test: \"" + LastTest
-                + "\"; last output: \"Unhandled exception. System.ObjectDisposedException\")");
+                + "\"; last output: \"Disposing the host\"; last error: \"Unhandled exception. System.ObjectDisposedException\")");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void NameTheCrashEvenWhenStandardErrorArrivesFirst()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine }, new[] { "Unhandled exception. System.ObjectDisposedException" }, 134)))
+        .When<TrackedRun>("reads a crash on standard error before the test and summary lines on standard output", (run, reg) =>
+        {
+            // A real process's two streams are read on different threads; a crash on standard error can be handled before
+            // the standard output lines printed ahead of it, as the RunnerFixture runs showed.
+            TestProjectResult result = new TestProjectResult { ProjectName = "x.tests" };
+            TestOutputTracker tracker = new TestOutputTracker(result);
+            foreach (string line in run.Error)
+            {
+                tracker.Error(line);
+            }
+            foreach (string line in run.Output)
+            {
+                tracker.Output(line);
+            }
+            result.ExitCode = run.ExitCode;
+            return new DescribedOutcome(result, result.Describe(result.ProjectName));
+        })
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("the report still names the crash, got " + outcome.Line,
+                outcome.Line == "x.tests: [FAIL] 52 passed, 0 failed (0.0s) (exit 134; last test: \"" + LastTest
+                + "\"; last error: \"Unhandled exception. System.ObjectDisposedException\")");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void LeaveStandardErrorOutOfAPassingRun()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine }, new[] { "warning: a deprecated API" }, 0)))
+        .When<TrackedRun>("runs a project that passes but writes a warning to standard error", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("a passing run's report carries no explanation, got " + outcome.Line,
+                outcome.Line == "x.tests: [PASS] 52 passed, 0 failed (0.0s)");
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -196,7 +243,7 @@ public class TestProjectResultShould : UnitTestMenuContainer
         {
             string line = result.Describe("fx");
             because.ItsTrue("the report names the exit code, the missing summary, the last test and the crash line from stderr, got " + line,
-                line.EndsWith("(exit 134; no Test Summary line; last test: \"" + RunnerFixture.TestLine + "\"; last output: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
+                line.EndsWith("(exit 134; no Test Summary line; last test: \"" + RunnerFixture.TestLine + "\"; last error: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -211,8 +258,8 @@ public class TestProjectResultShould : UnitTestMenuContainer
         .ShouldPass<TestProjectResult>((because, result) =>
         {
             string line = result.Describe("fx");
-            because.ItsTrue("the report names the crash that followed the summary, got " + line,
-                result.SummarySeen && line.EndsWith("(exit 134; last test: \"" + RunnerFixture.TestLine + "\"; last output: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
+            because.ItsTrue("the report names the crash from standard error, whichever order the streams arrived in, got " + line,
+                result.SummarySeen && line.EndsWith("(exit 134; last test: \"" + RunnerFixture.TestLine + "\"; last error: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
         })
         .SoBeHappy()
         .UnlessItFailed();

@@ -29,20 +29,27 @@ namespace BamTest
         public string? LastTestLine { get; set; }
 
         /// <summary>
-        /// The last non-empty line on standard output or standard error, or null.
+        /// The last non-empty line on standard output, or null.
         /// </summary>
         public string? LastOutputLine { get; set; }
 
         /// <summary>
-        /// True when a non-empty line came after the "Test Summary" line: the process went on (and perhaps crashed or
-        /// hung) after reporting, so the summary isn't the last word.
+        /// The last non-empty line on standard error, or null. A crash's "Unhandled exception" line usually lands here.
+        /// It's kept apart from <see cref="LastOutputLine"/> because the two streams' relative order isn't reliable.
+        /// </summary>
+        public string? LastErrorLine { get; set; }
+
+        /// <summary>
+        /// True when a non-empty standard output line came after the "Test Summary" line: the process went on (and
+        /// perhaps crashed or hung) after reporting, so the summary isn't the last word.
         /// </summary>
         public bool OutputAfterSummary { get; set; }
 
         /// <summary>
         /// Why a failed result failed, for the report line (bamtest#13), or null when the result passed or its failed
         /// count already says why. A FAIL with 0 failed tests names the exit code, whether the "Test Summary" line was
-        /// seen, the last test line, and, when the summary never came or more output followed it, the last line of output.
+        /// seen, the last test line, the last line of standard output when the summary never came or more output followed
+        /// it, and, for a non-zero exit, the last line of standard error.
         /// </summary>
         public string? Explanation
         {
@@ -68,6 +75,10 @@ namespace BamTest
                 if ((!SummarySeen || OutputAfterSummary) && LastOutputLine is not null && LastOutputLine != LastTestLine)
                 {
                     parts.Add($"last output: {Quote(LastOutputLine)}");
+                }
+                if (ExitCode != 0 && LastErrorLine is not null)
+                {
+                    parts.Add($"last error: {Quote(LastErrorLine)}");
                 }
                 return parts.Count == 0 ? null : string.Join("; ", parts);
             }
