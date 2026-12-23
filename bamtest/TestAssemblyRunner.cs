@@ -8,10 +8,6 @@ namespace BamTest
 {
     public class TestAssemblyRunner
     {
-        private static readonly Regex SummaryRegex = new Regex(
-            @"Test Summary:\s*(\d+)\s*passed,\s*(\d+)\s*failed",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         /// <summary>
         /// Run a pre-built test assembly out-of-process via: dotnet &lt;assembly.dll&gt; --&lt;testSwitch&gt;
         /// Streams output to console in real-time and parses the test summary line.
@@ -65,12 +61,13 @@ namespace BamTest
             {
                 using (var process = new Process { StartInfo = startInfo })
                 {
+                    TestOutputTracker tracker = new TestOutputTracker(result);
                     process.OutputDataReceived += (sender, e) =>
                     {
                         if (e.Data != null)
                         {
                             Console.WriteLine(e.Data);
-                            ParseSummaryLine(e.Data, result);
+                            tracker.Output(e.Data);
                         }
                     };
 
@@ -79,6 +76,7 @@ namespace BamTest
                         if (e.Data != null)
                         {
                             Console.Error.WriteLine(e.Data);
+                            tracker.Error(e.Data);
                         }
                     };
 
@@ -98,21 +96,10 @@ namespace BamTest
             stopwatch.Stop();
             result.Duration = stopwatch.Elapsed;
 
-            string status = result.Success ? "PASS" : "FAIL";
-            Console.WriteLine($"--- {assemblyName}: [{status}] {result.Passed} passed, {result.Failed} failed ({result.Duration.TotalSeconds:F1}s) ---");
+            Console.WriteLine($"--- {result.Describe(assemblyName)} ---");
             Console.WriteLine();
 
             return result;
-        }
-
-        private void ParseSummaryLine(string line, TestProjectResult result)
-        {
-            var match = SummaryRegex.Match(line);
-            if (match.Success)
-            {
-                result.Passed = int.Parse(match.Groups[1].Value);
-                result.Failed = int.Parse(match.Groups[2].Value);
-            }
         }
     }
 }
