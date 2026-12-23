@@ -1,3 +1,4 @@
+using System.IO;
 using Bam.DependencyInjection;
 using Bam.Test;
 using BamTest;
@@ -270,14 +271,23 @@ public class TestProjectResultShould : UnitTestMenuContainer
     private static TestProjectResult RunFixture(FixtureRun run)
     {
         string? before = Environment.GetEnvironmentVariable(RunnerFixture.ModeVariable);
+        // The runner echoes the fixture process's output and prints its own report line. Capture both so the fixture's
+        // "Test Summary", "Unhandled exception" and "[FAIL]" lines don't land in this suite's output, where a runner
+        // reading it could take them for this suite's own.
+        TextWriter output = System.Console.Out;
+        TextWriter error = System.Console.Error;
         try
         {
+            System.Console.SetOut(new StringWriter());
+            System.Console.SetError(new StringWriter());
             Environment.SetEnvironmentVariable(RunnerFixture.ModeVariable, run.Mode);
             return new TestAssemblyRunner().Run(typeof(RunnerFixture).Assembly.Location, "ut");
         }
         finally
         {
             Environment.SetEnvironmentVariable(RunnerFixture.ModeVariable, before);
+            System.Console.SetOut(output);
+            System.Console.SetError(error);
         }
     }
 
