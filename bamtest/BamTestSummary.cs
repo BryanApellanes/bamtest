@@ -28,7 +28,7 @@ namespace BamTest
             {
                 string status = result.Success ? "PASS" : "FAIL";
                 string? why = result.Explanation;
-                Console.WriteLine($"  [{status}] {result.ProjectName} - {result.Passed} passed, {result.Failed} failed ({result.Duration.TotalSeconds:F1}s)" + (why is null ? "" : $" ({why})"));
+                Console.WriteLine(FormattableString.Invariant($"  [{status}] {result.ProjectName} - {result.Passed} passed, {result.Failed} failed ({result.Duration.TotalSeconds:F1}s)") + (why is null ? "" : $" ({why})"));
             }
 
             Console.WriteLine("----------------------------------------");

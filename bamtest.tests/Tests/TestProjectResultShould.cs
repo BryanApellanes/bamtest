@@ -135,6 +135,105 @@ public class TestProjectResultShould : UnitTestMenuContainer
         .UnlessItFailed();
     }
 
+    [UnitTest]
+    public void NameTheLastOutputWhenTheProcessWentOnAfterTheSummary()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine }, new[] { "Unhandled exception. System.ObjectDisposedException" }, 134)))
+        .When<TrackedRun>("runs a project that prints its summary and then crashes", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("output followed the summary", outcome.Result.OutputAfterSummary);
+            because.ItsTrue("the report names the crash after the summary, got " + outcome.Line,
+                outcome.Line == "x.tests: [FAIL] 52 passed, 0 failed (0.0s) (exit 134; last test: \"" + LastTest
+                + "\"; last output: \"Unhandled exception. System.ObjectDisposedException\")");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void TurnControlCharactersInQuotedOutputIntoSpaces()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { "Testing \u001b[2Kwhen\ra::error::x passed" }, new string[0], 1)))
+        .When<TrackedRun>("runs a project whose last test line holds an escape sequence and a carriage return", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("no control character reaches the report line, got " + outcome.Line,
+                !outcome.Line.Any(char.IsControl) && outcome.Line.Contains("last test: \"Testing  [2Kwhen a::error::x passed\""));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void ExplainARealProcessThatPassedAndExited3()
+    {
+        After.Setup(reg => reg.Set(new FixtureRun(RunnerFixture.PassThenExit3)))
+        .When<FixtureRun>("runs a real test process that passes its one test and exits 3", (run, reg) => RunFixture(run))
+        .TheTest
+        .ShouldPass<TestProjectResult>((because, result) =>
+        {
+            string line = result.Describe("fx");
+            because.ItsTrue("the runner read the exit code and the summary, got " + line,
+                result.ExitCode == 3 && result.SummarySeen && result.Passed == 1 && result.Failed == 0);
+            because.ItsTrue("the report line says why, got " + line,
+                line.StartsWith("fx: [FAIL] 1 passed, 0 failed (", StringComparison.Ordinal)
+                && line.EndsWith("(exit 3; last test: \"" + RunnerFixture.TestLine + "\")", StringComparison.Ordinal));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void ExplainARealProcessThatCrashedMidRun()
+    {
+        After.Setup(reg => reg.Set(new FixtureRun(RunnerFixture.CrashMidRun)))
+        .When<FixtureRun>("runs a real test process that crashes after one test, before the summary", (run, reg) => RunFixture(run))
+        .TheTest
+        .ShouldPass<TestProjectResult>((because, result) =>
+        {
+            string line = result.Describe("fx");
+            because.ItsTrue("the report names the exit code, the missing summary, the last test and the crash line from stderr, got " + line,
+                line.EndsWith("(exit 134; no Test Summary line; last test: \"" + RunnerFixture.TestLine + "\"; last output: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void ExplainARealProcessThatCrashedAfterItsSummary()
+    {
+        After.Setup(reg => reg.Set(new FixtureRun(RunnerFixture.CrashAfterSummary)))
+        .When<FixtureRun>("runs a real test process that prints its summary and then crashes", (run, reg) => RunFixture(run))
+        .TheTest
+        .ShouldPass<TestProjectResult>((because, result) =>
+        {
+            string line = result.Describe("fx");
+            because.ItsTrue("the report names the crash that followed the summary, got " + line,
+                result.SummarySeen && line.EndsWith("(exit 134; last test: \"" + RunnerFixture.TestLine + "\"; last output: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    // Runs this test assembly through the real TestAssemblyRunner as a child process in the given fixture mode. The
+    // child inherits the variable; it's restored afterwards.
+    private static TestProjectResult RunFixture(FixtureRun run)
+    {
+        string? before = Environment.GetEnvironmentVariable(RunnerFixture.ModeVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(RunnerFixture.ModeVariable, run.Mode);
+            return new TestAssemblyRunner().Run(typeof(RunnerFixture).Assembly.Location, "ut");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(RunnerFixture.ModeVariable, before);
+        }
+    }
+
     private static DescribedOutcome Track(TrackedRun run)
     {
         TestProjectResult result = new TestProjectResult { ProjectName = "x.tests" };
@@ -150,6 +249,8 @@ public class TestProjectResultShould : UnitTestMenuContainer
         result.ExitCode = run.ExitCode;
         return new DescribedOutcome(result, result.Describe(result.ProjectName));
     }
+
+    private sealed record FixtureRun(string Mode);
 
     private sealed record TrackedRun(string[] Output, string[] Error, int ExitCode);
 

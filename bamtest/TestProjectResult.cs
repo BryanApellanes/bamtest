@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 
 namespace BamTest
 {
@@ -32,9 +34,15 @@ namespace BamTest
         public string? LastOutputLine { get; set; }
 
         /// <summary>
+        /// True when a non-empty line came after the "Test Summary" line: the process went on (and perhaps crashed or
+        /// hung) after reporting, so the summary isn't the last word.
+        /// </summary>
+        public bool OutputAfterSummary { get; set; }
+
+        /// <summary>
         /// Why a failed result failed, for the report line (bamtest#13), or null when the result passed or its failed
         /// count already says why. A FAIL with 0 failed tests names the exit code, whether the "Test Summary" line was
-        /// seen, the last test line, and, when the summary never came, the last line of output.
+        /// seen, the last test line, and, when the summary never came or more output followed it, the last line of output.
         /// </summary>
         public string? Explanation
         {
@@ -47,7 +55,7 @@ namespace BamTest
                 List<string> parts = new List<string>();
                 if (ExitCode != 0)
                 {
-                    parts.Add($"exit {ExitCode}");
+                    parts.Add("exit " + ExitCode.ToString(CultureInfo.InvariantCulture));
                 }
                 if (!SummarySeen)
                 {
@@ -57,7 +65,7 @@ namespace BamTest
                 {
                     parts.Add(LastTestLine is null ? "no test line printed" : $"last test: {Quote(LastTestLine)}");
                 }
-                if (!SummarySeen && LastOutputLine is not null && LastOutputLine != LastTestLine)
+                if ((!SummarySeen || OutputAfterSummary) && LastOutputLine is not null && LastOutputLine != LastTestLine)
                 {
                     parts.Add($"last output: {Quote(LastOutputLine)}");
                 }
@@ -71,14 +79,22 @@ namespace BamTest
         public string Describe(string name)
         {
             string status = Success ? "PASS" : "FAIL";
-            string line = $"{name}: [{status}] {Passed} passed, {Failed} failed ({Duration.TotalSeconds:F1}s)";
+            string line = FormattableString.Invariant($"{name}: [{status}] {Passed} passed, {Failed} failed ({Duration.TotalSeconds:F1}s)");
             string? why = Explanation;
             return why is null ? line : $"{line} ({why})";
         }
 
+        // Quoted output is the test process's text: control characters (escape sequences, carriage returns) become spaces
+        // so a quoted line can't redraw or split the report line.
         private static string Quote(string text)
         {
-            string shown = text.Length <= MaxQuotedLength ? text : text.Substring(0, MaxQuotedLength) + "...";
+            StringBuilder clean = new StringBuilder(text.Length);
+            foreach (char c in text)
+            {
+                clean.Append(char.IsControl(c) ? ' ' : c);
+            }
+            string plain = clean.ToString();
+            string shown = plain.Length <= MaxQuotedLength ? plain : plain.Substring(0, MaxQuotedLength) + "...";
             return "\"" + shown + "\"";
         }
     }
