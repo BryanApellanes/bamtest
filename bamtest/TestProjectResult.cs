@@ -33,7 +33,12 @@ namespace BamTest
         public List<TestRunFailure> Failures { get; set; } = new List<TestRunFailure>();
         public TimeSpan Duration { get; set; }
         public string? CoverageOutputPath { get; set; }
-        public bool Success => ExitCode == 0 && Failed == 0;
+        /// <summary>
+        /// True when the process exited 0, reported no failed test, and printed bam.test's "Test Summary" line. bam.test
+        /// prints that line for every switch it runs, even one with no tests, so a process that exits 0 without it never
+        /// ran its tests (a broken switch, an empty assembly, a Main that returned early) and fails (bamtest#15).
+        /// </summary>
+        public bool Success => ExitCode == 0 && Failed == 0 && SummarySeen;
 
         /// <summary>
         /// True once the process printed bam.test's "Test Summary" line. A run that crashed or hung never prints it.
