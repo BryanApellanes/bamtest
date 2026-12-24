@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Bam.Test;
 
 namespace BamTest
 {
@@ -14,6 +15,22 @@ namespace BamTest
         public int ExitCode { get; set; }
         public int Passed { get; set; }
         public int Failed { get; set; }
+
+        /// <summary>
+        /// How many tests bam.test's "Test Summary" line reported skipped (bamtest#10).
+        /// </summary>
+        public int Skipped { get; set; }
+
+        /// <summary>
+        /// Which kind of tests this result ran, from the test switch (bamtest#10).
+        /// </summary>
+        public TestRunKind Kind { get; set; }
+
+        /// <summary>
+        /// Each failing test the process reported on a <c>Failed: </c> line (<see cref="FailedTest.SummaryLine"/>), in the
+        /// order it reported them (bamtest#10).
+        /// </summary>
+        public List<TestRunFailure> Failures { get; set; } = new List<TestRunFailure>();
         public TimeSpan Duration { get; set; }
         public string? CoverageOutputPath { get; set; }
         public bool Success => ExitCode == 0 && Failed == 0;

@@ -23,7 +23,8 @@ namespace BamTest
             var result = new TestProjectResult
             {
                 ProjectPath = assemblyPath,
-                ProjectName = assemblyName
+                ProjectName = assemblyName,
+                Kind = TestRunKinds.FromSwitch(testSwitch)
             };
 
             string fileName;
