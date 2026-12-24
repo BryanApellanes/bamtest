@@ -73,6 +73,28 @@ public class TestProjectResultShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void FailAProcessThatExits0WithoutASummary()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new string[0], new string[0], 0)))
+        .When<TrackedRun>("runs a project that exits 0 without printing anything", (run, reg) =>
+        {
+            DescribedOutcome silent = Track(run);
+            DescribedOutcome testLineOnly = Track(new TrackedRun(new[] { LastTest }, new string[0], 0));
+            return new SilentOutcome(silent, testLineOnly);
+        })
+        .TheTest
+        .ShouldPass<SilentOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("a silent exit 0 is a FAIL that names the missing summary, got " + outcome.Silent.Line,
+                outcome.Silent.Line == "x.tests: [FAIL] 0 passed, 0 failed (0.0s) (no Test Summary line; no test line printed)");
+            because.ItsTrue("so is a test line with no summary after it, got " + outcome.TestLineOnly.Line,
+                outcome.TestLineOnly.Line == "x.tests: [FAIL] 0 passed, 0 failed (0.0s) (no Test Summary line; last test: \"" + LastTest + "\")");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void AddNothingToAPassOrAnOrdinaryFailure()
     {
         After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine.Replace("52 passed, 0 failed", "50 passed, 2 failed") }, new string[0], 1)))
@@ -235,6 +257,24 @@ public class TestProjectResultShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void FailARealProcessThatExits0WithoutRunningTests()
+    {
+        After.Setup(reg => reg.Set(new FixtureRun(RunnerFixture.SilentExit0)))
+        .When<FixtureRun>("runs a real test process that prints nothing and exits 0", (run, reg) => RunFixture(run))
+        .TheTest
+        .ShouldPass<TestProjectResult>((because, result) =>
+        {
+            string line = result.Describe("fx");
+            because.ItsTrue("the runner read a clean exit with no summary, got " + line, result.ExitCode == 0 && !result.SummarySeen);
+            because.ItsTrue("and it isn't a pass, got " + line, !result.Success
+                && line.StartsWith("fx: [FAIL] 0 passed, 0 failed (", StringComparison.Ordinal)
+                && line.EndsWith("(no Test Summary line; no test line printed)", StringComparison.Ordinal));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void ExplainARealProcessThatCrashedMidRun()
     {
         After.Setup(reg => reg.Set(new FixtureRun(RunnerFixture.CrashMidRun)))
@@ -314,4 +354,6 @@ public class TestProjectResultShould : UnitTestMenuContainer
     private sealed record DescribedOutcome(TestProjectResult Result, string Line);
 
     private sealed record PairOutcome(DescribedOutcome Passed, DescribedOutcome Failed);
+
+    private sealed record SilentOutcome(DescribedOutcome Silent, DescribedOutcome TestLineOnly);
 }

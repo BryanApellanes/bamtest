@@ -12,6 +12,7 @@ public static class RunnerFixture
     public const string CrashMidRun = "crash-mid-run";
     public const string CrashAfterSummary = "crash-after-summary";
     public const string FailOne = "fail-one";
+    public const string SilentExit0 = "silent-exit-0";
 
     public const string TestLine = "Testing when a RunnerFixture runs its one test passed";
     public const string CrashLine = "Unhandled exception. System.InvalidOperationException: fixture crash";
@@ -44,6 +45,9 @@ public static class RunnerFixture
                 System.Console.Out.WriteLine(FailOneSummaryLine);
                 System.Console.Out.WriteLine(FailedLine);
                 return 1;
+            case SilentExit0:
+                // A process whose tests never ran: no test line, no summary, and a clean exit (bamtest#15).
+                return 0;
             default:
                 System.Console.Error.WriteLine("unknown fixture mode " + mode);
                 return 2;
