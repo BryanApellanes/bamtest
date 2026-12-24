@@ -48,7 +48,7 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
                     writer.WriteAsync(record, path).GetAwaiter().GetResult();
                     byte[] bytes = File.ReadAllBytes(path);
                     TestRunRecord read = JsonSerializer.Deserialize<TestRunRecord>(bytes)!;
-                    return new WrittenOutcome(bytes, writer.Serialize(record), read, File.Exists(path + ".tmp"));
+                    return new WrittenOutcome(bytes, writer.Serialize(record), read, Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp").Length > 0);
                 }
                 finally
                 {
@@ -144,6 +144,10 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
                     TestRunIdentity.RepoFromRemote("https://x-access-token:secret@github.com/BryanApellanes/bambot"),
                     TestRunIdentity.RepoFromRemote("https://github.com/bamtk"),
                     TestRunIdentity.RepoFromRemote(""),
+                    TestRunIdentity.RepoFromRemote("https://github.com/o/n.git?access_token=ghp_abc123"),
+                    TestRunIdentity.RepoFromRemote("C:/src/repos/bamtk"),
+                    TestRunIdentity.RepoFromRemote("file:///srv/git/x"),
+                    TestRunIdentity.RepoFromRemote("ssh://git@github.com/o/n.git#frag"),
                 },
                 new[]
                 {
@@ -162,12 +166,176 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
             because.ItsTrue("a remote with credentials gives owner/name and never the token", outcome.Repos[2] == "BryanApellanes/bambot");
             because.ItsTrue("a URL with no owner gives empty", outcome.Repos[3] == string.Empty);
             because.ItsTrue("an empty URL gives empty", outcome.Repos[4] == string.Empty);
+            because.ItsTrue("a query-string credential is dropped, never returned", outcome.Repos[5] == "o/n");
+            because.ItsTrue("a local-path remote gives empty, not a guessed name", outcome.Repos[6] == string.Empty);
+            because.ItsTrue("a file:// remote gives empty", outcome.Repos[7] == string.Empty);
+            because.ItsTrue("an ssh:// remote with a fragment gives owner/name", outcome.Repos[8] == "o/n");
             because.ItsTrue("no value or 'true' writes ./bam-test-run.json", outcome.Paths[0] == Path.GetFullPath(JsonTestRunWriter.DefaultFileName) && outcome.Paths[1] == outcome.Paths[0]);
             because.ItsTrue("a value ending in a separator is a directory", outcome.Paths[2] == Path.GetFullPath(Path.Combine("out", JsonTestRunWriter.DefaultFileName)));
             because.ItsTrue("any other value is the file", outcome.Paths[3] == Path.GetFullPath("status/run.json"));
         })
         .SoBeHappy()
         .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void RedactCredentialsFromFailureText()
+    {
+        When.A<string>("redacts each credential form, in a message and through Build",
+            "texts",
+            (_) =>
+            {
+                string[] redacted = new[]
+                {
+                    FailureTextRedactor.Redact("HttpRequestException: GET https://user:p4ss@host.example/x failed")!,
+                    FailureTextRedactor.Redact("GET https://ghtoken@github.com/o/n failed")!,
+                    FailureTextRedactor.Redact("GET https://api.example/v1?a=1&access_token=abc123&b=2 failed")!,
+                    FailureTextRedactor.Redact("open failed: Host=db;Username=app;Password=s3cr3t;Database=x")!,
+                    FailureTextRedactor.Redact("Server=db;Pwd='a b';")!,
+                    FailureTextRedactor.Redact("401 for Authorization: Bearer eyJhbGciOi.payload.sig")!,
+                    FailureTextRedactor.Redact("token ghp_ABCdef0123456789 and sk_live_51Hxyz and whsec_abc and github_pat_11AA_bb")!,
+                    FailureTextRedactor.Redact("System.Exception: 9 is NOT 10")!,
+                };
+                TestProjectResult result = new TestProjectResult
+                {
+                    ProjectName = "p",
+                    Kind = TestRunKind.Integration,
+                    ExitCode = 134,
+                    LastErrorLine = "Unhandled exception: connect https://u:pw@db.example failed",
+                    Failures = { new TestRunFailure { Project = "p", Kind = TestRunKind.Integration, Test = "T.M", Message = "System.Exception: key sk_test_abc123 rejected" } },
+                };
+                TestRunRecord record = JsonTestRunWriter.Build(new[] { result }, new TestRunIdentity("o/n", "c", null), DateTimeOffset.UnixEpoch, AppContext.BaseDirectory);
+                return new RedactedOutcome(redacted, record, FailureTextRedactor.Redact(null));
+            })
+        .TheTest
+        .ShouldPass<RedactedOutcome>((because, _, outcome) =>
+        {
+            string[] r = outcome.Texts;
+            because.ItsTrue($"URL user:password is masked ({r[0]})", r[0] == "HttpRequestException: GET https://***@host.example/x failed");
+            because.ItsTrue($"a URL token as user info is masked ({r[1]})", r[1] == "GET https://***@github.com/o/n failed");
+            because.ItsTrue($"a secret query value is masked and the rest kept ({r[2]})", r[2] == "GET https://api.example/v1?a=1&access_token=***&b=2 failed");
+            because.ItsTrue($"a connection-string Password is masked ({r[3]})", r[3] == "open failed: Host=db;Username=app;Password=***;Database=x");
+            because.ItsTrue($"a quoted Pwd is masked ({r[4]})", r[4] == "Server=db;Pwd=***;");
+            because.ItsTrue($"a Bearer token is masked ({r[5]})", r[5] == "401 for Authorization: Bearer ***");
+            because.ItsTrue($"well-known token prefixes are masked ({r[6]})", r[6] == "token *** and *** and *** and ***");
+            because.ItsTrue("text with no credential is unchanged", r[7] == "System.Exception: 9 is NOT 10");
+            because.ItsTrue("null stays null", outcome.NullResult is null);
+            because.ItsTrue($"Build redacts a failure's message ({outcome.Record.Failures[0].Message})", outcome.Record.Failures[0].Message == "System.Exception: key *** rejected");
+            because.ItsTrue($"Build redacts a project's explanation ({outcome.Record.Projects[0].Explanation})", outcome.Record.Projects[0].Explanation is not null && !outcome.Record.Projects[0].Explanation!.Contains("pw@") && outcome.Record.Projects[0].Explanation!.Contains("https://***@db.example"));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void NeverListACoveragePathOutsideTheRecordsDirectory()
+    {
+        When.A<string>("lists coverage files inside, above, and on another root from the record's directory",
+            "paths",
+            (_) =>
+            {
+                string root = Path.GetPathRoot(Path.GetTempPath())!;
+                string directory = Path.Combine(Path.GetTempPath(), "bamtest-cov", "test-status");
+                string otherRoot = OperatingSystem.IsWindows()
+                    ? (char.ToUpperInvariant(root[0]) == 'Z' ? "Y:\\" : "Z:\\")
+                    : "/opt/elsewhere/";
+                return new CoverageOutcome(new[]
+                {
+                    JsonTestRunWriter.CoveragePath(directory, Path.Combine(directory, "cov", "a.coverage.cobertura.xml")),
+                    JsonTestRunWriter.CoveragePath(directory, Path.Combine(directory, "..", "b.coverage.cobertura.xml")),
+                    JsonTestRunWriter.CoveragePath(directory, Path.Combine(otherRoot, "c.coverage.cobertura.xml")),
+                });
+            })
+        .TheTest
+        .ShouldPass<CoverageOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"a file inside is listed relative with / ({outcome.Paths[0]})", outcome.Paths[0] == "cov/a.coverage.cobertura.xml");
+            because.ItsTrue($"a file above is listed by its bare name, not ../ ({outcome.Paths[1]})", outcome.Paths[1] == "b.coverage.cobertura.xml");
+            because.ItsTrue($"a file on another root is listed by its bare name, not an absolute path ({outcome.Paths[2]})", outcome.Paths[2] == "c.coverage.cobertura.xml");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void ResolveTheIdentityFromTheTestedCodeNotTheCurrentDirectory()
+    {
+        When.A<string>("resolves the identity of a git repository that is not the current directory",
+            "identity",
+            (_) =>
+            {
+                string repository = Path.Combine(Path.GetTempPath(), "bamtest-identity-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(repository);
+                try
+                {
+                    Git(repository, "init -q");
+                    Git(repository, "remote add origin https://github.com/BryanApellanes/identity-fixture.git");
+                    Git(repository, "-c user.name=bamtest -c user.email=bamtest@example.invalid commit -q --allow-empty -m fixture");
+                    string head = Git(repository, "rev-parse HEAD");
+                    string sln = Path.Combine(repository, "x.sln");
+                    string chosenFromSln = TestRunIdentity.IdentityDirectory(sln, null, null, AppContext.BaseDirectory);
+                    string chosenFromDir = TestRunIdentity.IdentityDirectory(null, repository, Path.GetTempPath(), AppContext.BaseDirectory);
+                    string chosenFromAssemblies = TestRunIdentity.IdentityDirectory(null, null, repository, AppContext.BaseDirectory);
+                    string chosenByDefault = TestRunIdentity.IdentityDirectory(null, null, null, AppContext.BaseDirectory);
+                    TestRunIdentity resolved = TestRunIdentity.Resolve(chosenFromSln, null, null, null);
+                    TestRunIdentity overridden = TestRunIdentity.Resolve(chosenFromSln, "o/n", "abc", "def");
+                    return new IdentityOutcome(repository, head, chosenFromSln, chosenFromDir, chosenFromAssemblies, chosenByDefault, resolved, overridden);
+                }
+                finally
+                {
+                    DeleteTree(repository);
+                }
+            })
+        .TheTest
+        .ShouldPass<IdentityOutcome>((because, _, outcome) =>
+        {
+            string expected = Path.GetFullPath(outcome.Repository);
+            because.ItsTrue("--sln picks the solution's directory", outcome.FromSln == expected);
+            because.ItsTrue("--dir is preferred over --assemblyDir", outcome.FromDir == expected);
+            because.ItsTrue("--assemblyDir is used when it is the only location", outcome.FromAssemblies == expected);
+            because.ItsTrue("with no location the current directory is used", outcome.ByDefault == Path.GetFullPath(AppContext.BaseDirectory));
+            because.ItsTrue($"the commit is that repository's HEAD ({outcome.Resolved.Commit})", outcome.Head.Length == 40 && outcome.Resolved.Commit == outcome.Head);
+            because.ItsTrue($"the repo comes from that repository's origin ({outcome.Resolved.Repo})", outcome.Resolved.Repo == "BryanApellanes/identity-fixture");
+            because.ItsTrue("a repository with no bamtk gitlink has a null framework commit", outcome.Resolved.FrameworkCommit is null);
+            because.ItsTrue("explicit values win over git", outcome.Overridden == new TestRunIdentity("o/n", "abc", "def"));
+            because.ItsTrue("Describe names repo@commit and the framework commit", outcome.Overridden.Describe() == "o/n@abc (bamtk def)");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    private static string Git(string directory, string arguments)
+    {
+        System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo("git", arguments)
+        {
+            WorkingDirectory = directory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(startInfo)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"git {arguments} failed: {error.Result}");
+        }
+        return output.Result.Trim();
+    }
+
+    private static void DeleteTree(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+        foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+        Directory.Delete(directory, true);
     }
 
     /// <summary>
@@ -243,4 +411,10 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
     private sealed record ParsedOutcome(TestRunFailure?[] Failures);
 
     private sealed record MappingOutcome(TestRunKind[] Kinds, string[] Repos, string[] Paths);
+
+    private sealed record RedactedOutcome(string[] Texts, TestRunRecord Record, string? NullResult);
+
+    private sealed record CoverageOutcome(string[] Paths);
+
+    private sealed record IdentityOutcome(string Repository, string Head, string FromSln, string FromDir, string FromAssemblies, string ByDefault, TestRunIdentity Resolved, TestRunIdentity Overridden);
 }

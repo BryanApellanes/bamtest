@@ -40,8 +40,9 @@ public static class RunnerFixture
             case FailOne:
                 System.Console.Out.WriteLine(TestLine);
                 System.Console.Out.WriteLine(QuotedFailedLine);
-                System.Console.Out.WriteLine(FailedLine);
+                // bam.test prints the summary first, then one Failed: line per failure (TestSwitchExecutor.LogSummary).
                 System.Console.Out.WriteLine(FailOneSummaryLine);
+                System.Console.Out.WriteLine(FailedLine);
                 return 1;
             default:
                 System.Console.Error.WriteLine("unknown fixture mode " + mode);

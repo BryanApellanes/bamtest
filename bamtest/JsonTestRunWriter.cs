@@ -36,7 +36,10 @@ namespace BamTest
         /// Builds the record for a run: one <see cref="TestProjectRun"/> per result in order, every result's failures in
         /// order, and the coverage files (each result's, then the merged report) as paths relative to
         /// <paramref name="recordDirectory"/> with <c>/</c> separators, so the record still points at them once the folder
-        /// is copied into an image.
+        /// is copied into an image. A coverage file outside the record's directory (or on another drive) is recorded by its
+        /// bare file name, with a warning: tracker#69 Q7 copies the coverage next to the record, and a record never carries
+        /// a <c>..</c> or absolute build-host path. Failure messages and explanations pass through
+        /// <see cref="FailureTextRedactor"/>.
         /// </summary>
         /// <param name="results">The run's results, across every test switch it ran.</param>
         /// <param name="identity">What was tested.</param>
@@ -51,7 +54,7 @@ namespace BamTest
                 .Select(r => r.CoverageOutputPath)
                 .Append(mergedCoveragePath)
                 .Where(p => !string.IsNullOrEmpty(p))
-                .Select(p => RelativePath(recordDirectory, p!))
+                .Select(p => CoveragePath(recordDirectory, p!))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
@@ -70,9 +73,9 @@ namespace BamTest
                     Skipped = r.Skipped,
                     ExitCode = r.ExitCode,
                     DurationMilliseconds = (long)r.Duration.TotalMilliseconds,
-                    Explanation = r.Explanation
+                    Explanation = FailureTextRedactor.Redact(r.Explanation)
                 }).ToList(),
-                Failures = list.SelectMany(r => r.Failures).ToList(),
+                Failures = list.SelectMany(r => r.Failures).Select(f => f with { Message = FailureTextRedactor.Redact(f.Message) ?? string.Empty }).ToList(),
                 Coverage = coverage
             };
         }
@@ -89,7 +92,8 @@ namespace BamTest
 
         /// <summary>
         /// Writes the record to <paramref name="path"/> as UTF-8 without a byte-order mark, creating its directory. The
-        /// text goes to a temporary file beside it first and is then moved into place, so a reader never sees half a record.
+        /// text goes to a uniquely named temporary file beside it first and is then moved into place, so a reader never sees
+        /// half a record and two runs never share a temporary file; the temporary file is removed if the write fails.
         /// </summary>
         /// <param name="run">The record.</param>
         /// <param name="path">The file to write.</param>
@@ -98,9 +102,19 @@ namespace BamTest
             string fullPath = Path.GetFullPath(path);
             string directory = Path.GetDirectoryName(fullPath)!;
             Directory.CreateDirectory(directory);
-            string temporary = fullPath + ".tmp";
-            await File.WriteAllTextAsync(temporary, Serialize(run), new UTF8Encoding(false));
-            File.Move(temporary, fullPath, true);
+            string temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+            try
+            {
+                await File.WriteAllTextAsync(temporary, Serialize(run), new UTF8Encoding(false));
+                File.Move(temporary, fullPath, true);
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
         }
 
         /// <summary>
@@ -124,10 +138,23 @@ namespace BamTest
             return Path.GetFullPath(value);
         }
 
-        private static string RelativePath(string directory, string path)
+        /// <summary>
+        /// The path a record lists for a coverage file: relative to the record's directory with <c>/</c> separators when
+        /// the file is inside it, else the bare file name (with a warning on standard error).
+        /// </summary>
+        /// <param name="directory">The record's directory.</param>
+        /// <param name="path">The coverage file.</param>
+        /// <returns>The listed path.</returns>
+        public static string CoveragePath(string directory, string path)
         {
-            string relative = Path.GetRelativePath(Path.GetFullPath(directory), Path.GetFullPath(path));
-            return relative.Replace('\\', '/');
+            string relative = Path.GetRelativePath(Path.GetFullPath(directory), Path.GetFullPath(path)).Replace('\\', '/');
+            if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal))
+            {
+                string name = Path.GetFileName(path);
+                System.Console.Error.WriteLine($"Test run record: coverage file {path} is outside the record's directory; listing it as {name}. Copy it next to the record.");
+                return name;
+            }
+            return relative;
         }
     }
 }
