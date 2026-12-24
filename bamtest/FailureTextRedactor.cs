@@ -10,10 +10,13 @@ namespace BamTest
     /// <para>
     /// The plain-text credential shapes and their bounds mirror bambot's <c>Bam.Ai.Sessions.AuditRedactor</c>
     /// (<c>RemoveCredentialShapes</c>): the same <see cref="Mask"/>, the same patterns for PEM private keys, Authorization
-    /// and cookie headers, Bearer tokens, URL user info, secret-named <c>name=value</c> and <c>"name": "value"</c> pairs,
-    /// well-known key shapes and JWTs, a 250 ms timeout on every pattern, a length cap before the scan, and a fail-closed
+    /// and cookie headers, Bearer tokens, URL user info, secret command-line flags (<c>--password x</c>, <c>-u user:pass</c>,
+    /// <c>--cookie</c>), secret-named <c>name=value</c> and <c>"name": "value"</c> pairs, well-known key shapes and JWTs, a 250 ms timeout on every pattern, a length cap before the scan, and a fail-closed
     /// result when a scan times out. bamtest can't reference bambot, so the patterns are copied here until the scan moves
-    /// into a framework library both can use (bam.base#87); keep the two in step until then.
+    /// into a framework library both can use (bam.base#87); keep the two in step until then. Left out on purpose: the
+    /// structured walkers AuditRedactor runs for whole configuration documents (YAML <c>name</c>/<c>value</c> pairs,
+    /// CloudFormation <c>ParameterKey</c>/<c>ParameterValue</c>, flat JSON objects and header tuples), which don't fit
+    /// a one-line failure message. The shared type in bam.base#87 brings them along.
     /// </para>
     /// </summary>
     public static class FailureTextRedactor
@@ -39,6 +42,9 @@ namespace BamTest
         // '@' before the host, with the scheme capped so the scan stays linear.
         private static readonly Regex UrlUserInfo = Pattern(@"(?<scheme>\b[a-zA-Z][a-zA-Z0-9+.\-]{0,31}://)[^/\s]*@");
         private static readonly Regex NamedSecret = Pattern(@"(?i)(?<![A-Za-z0-9_.-])(?<name>[A-Za-z0-9_.-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*|(?:[A-Za-z0-9_.-]*[_.-])?pass|(?-i:[A-Za-z0-9]*[a-z0-9]Pass))(?<sep>[""']?\s*[=:]\s*)(?!\[redacted\](?:[\s;,&""'}\]]|$))(?:\[redacted\][^\s;,&""'}\]]+|""[^""]*""?|'[^']*'?|[^\s;,&""'}\]]+)");
+        private static readonly Regex UserFlag = Pattern(@"(?<![A-Za-z0-9-])(?:(?<flag>-[uU]|--user|--proxy-user)(?<sep>\s+|=)|(?<flag>-[uU])(?<sep>)(?=[^\s=-]))(?!\[redacted\](?:[\s;,&""'}\]]|$))(?:""[^""]{0,256}:[^""]*""?|'[^']{0,256}:[^']*'?|[^\s""':]{0,256}:\S*)");
+        private static readonly Regex CookieFlag = Pattern(@"(?<![A-Za-z0-9-])(?:(?<flag>--cookie)(?<sep>\s+|=)(?!\[redacted\])(?:""[^""]*""?|'[^']*'?|\S+)|(?<flag>-b)(?<sep>\s+|(?=[^\s=-]))(?!\[redacted\])(?:""[^""=]{0,256}=[^""]*""?|'[^'=]{0,256}=[^']*'?|[^\s""'=]{1,256}=\S*))");
+        private static readonly Regex FlagSecret = Pattern(@"(?i)(?<flag>--(?:[a-z0-9]+-)*(?:password|passwd|passphrase|pwd|secret|token|api-?key|access-?key|private-?key|credentials?|pass))(?<sep>\s+|=)(?!\[redacted\](?:[\s;,&""'}\]]|$))(?:""[^""]*""?|'[^']*'?|\S+)");
         // Signed-URL and storage-connection values whose names NamedSecret doesn't match.
         private static readonly Regex SignatureValue = Pattern(@"(?i)(?<key>(?:[?&;](?:sig|signature|key)|\bAccountKey|\bSharedAccessSignature)=)(?!\[redacted\])[^&;#\s""']+");
         private static readonly Regex KnownKeyShapes = Pattern(@"\b(?:(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abposr]-[A-Za-z0-9-]{10,}|shp(?:at|ss|ca|pa)_[A-Za-z0-9]{16,})");
@@ -65,6 +71,9 @@ namespace BamTest
                 result = Bearer.Replace(result, "Bearer " + Mask);
                 result = Basic.Replace(result, "Basic " + Mask);
                 result = UrlUserInfo.Replace(result, m => m.Groups["scheme"].Value + Mask + "@");
+                result = UserFlag.Replace(result, m => m.Groups["flag"].Value + m.Groups["sep"].Value + Mask);
+                result = CookieFlag.Replace(result, m => m.Groups["flag"].Value + m.Groups["sep"].Value + Mask);
+                result = FlagSecret.Replace(result, m => m.Groups["flag"].Value + m.Groups["sep"].Value + Mask);
                 result = NamedSecret.Replace(result, m => m.Groups["name"].Value + m.Groups["sep"].Value + Mask);
                 result = SignatureValue.Replace(result, m => m.Groups["key"].Value + Mask);
                 result = KnownKeyShapes.Replace(result, Mask);

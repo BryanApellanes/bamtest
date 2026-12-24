@@ -202,6 +202,9 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
             "Password: hunter2",
             "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----",
             "shopify shpat_0123456789abcdef0123 refused",
+            "run --password hunter2 --api-key=abc123 failed",
+            "curl -u deploy:pw https://x.example failed",
+            "curl --cookie session=abc https://x.example failed",
             "System.Exception: 9 is NOT 10",
         };
         string[] expected = new[]
@@ -225,6 +228,9 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
             "Password: [redacted]",
             "[redacted]",
             "shopify [redacted] refused",
+            "run --password [redacted] --api-key=[redacted] failed",
+            "curl -u [redacted] https://x.example failed",
+            "curl --cookie [redacted] https://x.example failed",
             "System.Exception: 9 is NOT 10",
         };
 
@@ -314,7 +320,8 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
                     string chosenByDefault = TestRunIdentity.IdentityDirectory(null, null, null, AppContext.BaseDirectory);
                     TestRunIdentity resolved = TestRunIdentity.Resolve(chosenFromSln, null, null, null);
                     TestRunIdentity overridden = TestRunIdentity.Resolve(chosenFromSln, "o/n", "abc", "def");
-                    return new IdentityOutcome(repository, head, chosenFromSln, chosenFromDir, chosenFromAssemblies, chosenByDefault, resolved, overridden);
+                    TestRunIdentity missing = TestRunIdentity.Resolve(Path.Combine(repository, "no-such-directory"), null, null, null);
+                    return new IdentityOutcome(repository, head, chosenFromSln, chosenFromDir, chosenFromAssemblies, chosenByDefault, resolved, overridden, missing);
                 }
                 finally
                 {
@@ -334,6 +341,7 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
             because.ItsTrue("a repository with no bamtk gitlink has a null framework commit", outcome.Resolved.FrameworkCommit is null);
             because.ItsTrue("explicit values win over git", outcome.Overridden == new TestRunIdentity("o/n", "abc", "def"));
             because.ItsTrue("Describe names repo@commit and the framework commit", outcome.Overridden.Describe() == "o/n@abc (bamtk def)");
+            because.ItsTrue("a missing directory gives no identity, not the current directory's", outcome.Missing == new TestRunIdentity(string.Empty, string.Empty, null));
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -451,5 +459,5 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
 
     private sealed record CoverageOutcome(string[] Paths);
 
-    private sealed record IdentityOutcome(string Repository, string Head, string FromSln, string FromDir, string FromAssemblies, string ByDefault, TestRunIdentity Resolved, TestRunIdentity Overridden);
+    private sealed record IdentityOutcome(string Repository, string Head, string FromSln, string FromDir, string FromAssemblies, string ByDefault, TestRunIdentity Resolved, TestRunIdentity Overridden, TestRunIdentity Missing);
 }
