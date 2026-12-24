@@ -181,47 +181,82 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
     [UnitTest]
     public void RedactCredentialsFromFailureText()
     {
+        string[] inputs = new[]
+        {
+            "HttpRequestException: GET https://user:p4ss@host.example/x failed",
+            "GET https://ghtoken@github.com/o/n failed",
+            "GET https://api.example/v1?a=1&access_token=abc123&b=2 failed",
+            "open failed: Host=db;Username=app;Password=s3cr3t;Database=x",
+            "Server=db;Pwd='a b';",
+            "401 for Authorization: Bearer eyJhbGciOi.payload.sig",
+            "retry with Bearer abcdefgh12345678 failed",
+            "keys ghp_ABCdef0123456789ABCdef01 sk_live_51Hxyz0123456 whsec_abcdef0123 github_pat_11AAbbCCddEEffGGhhII_jj",
+            "token response eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.SflKxwRJSMeKKF2QT4fwpM failed",
+            "body {\"password\":\"hunter2\",\"token\":\"abc123\"}",
+            "POST client_secret=xyz789&grant_type=client_credentials",
+            "header Basic dXNlcjpwYXNzd29yZA== rejected",
+            "key sk-ant-api03-ABCDEFGHIJKLMNOPQRST rejected",
+            "aws AKIAIOSFODNN7EXAMPLE denied",
+            "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=abc123==;EndpointSuffix=core",
+            "GET https://blob.example/c?sv=2020&sig=abc%2Fdef failed",
+            "Password: hunter2",
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----",
+            "shopify shpat_0123456789abcdef0123 refused",
+            "System.Exception: 9 is NOT 10",
+        };
+        string[] expected = new[]
+        {
+            "HttpRequestException: GET https://[redacted]@host.example/x failed",
+            "GET https://[redacted]@github.com/o/n failed",
+            "GET https://api.example/v1?a=1&access_token=[redacted]&b=2 failed",
+            "open failed: Host=db;Username=app;Password=[redacted];Database=x",
+            "Server=db;Pwd=[redacted];",
+            "401 for Authorization: [redacted]",
+            "retry with Bearer [redacted] failed",
+            "keys [redacted] [redacted] [redacted] [redacted]",
+            "token response [redacted] failed",
+            "body {\"password\":[redacted],\"token\":[redacted]}",
+            "POST client_secret=[redacted]&grant_type=client_credentials",
+            "header Basic [redacted] rejected",
+            "key [redacted] rejected",
+            "aws [redacted] denied",
+            "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=[redacted];EndpointSuffix=core",
+            "GET https://blob.example/c?sv=2020&sig=[redacted] failed",
+            "Password: [redacted]",
+            "[redacted]",
+            "shopify [redacted] refused",
+            "System.Exception: 9 is NOT 10",
+        };
+
         When.A<string>("redacts each credential form, in a message and through Build",
             "texts",
             (_) =>
             {
-                string[] redacted = new[]
-                {
-                    FailureTextRedactor.Redact("HttpRequestException: GET https://user:p4ss@host.example/x failed")!,
-                    FailureTextRedactor.Redact("GET https://ghtoken@github.com/o/n failed")!,
-                    FailureTextRedactor.Redact("GET https://api.example/v1?a=1&access_token=abc123&b=2 failed")!,
-                    FailureTextRedactor.Redact("open failed: Host=db;Username=app;Password=s3cr3t;Database=x")!,
-                    FailureTextRedactor.Redact("Server=db;Pwd='a b';")!,
-                    FailureTextRedactor.Redact("401 for Authorization: Bearer eyJhbGciOi.payload.sig")!,
-                    FailureTextRedactor.Redact("token ghp_ABCdef0123456789 and sk_live_51Hxyz and whsec_abc and github_pat_11AA_bb")!,
-                    FailureTextRedactor.Redact("System.Exception: 9 is NOT 10")!,
-                };
+                string[] redacted = inputs.Select(i => FailureTextRedactor.Redact(i)!).ToArray();
                 TestProjectResult result = new TestProjectResult
                 {
                     ProjectName = "p",
                     Kind = TestRunKind.Integration,
                     ExitCode = 134,
                     LastErrorLine = "Unhandled exception: connect https://u:pw@db.example failed",
-                    Failures = { new TestRunFailure { Project = "p", Kind = TestRunKind.Integration, Test = "T.M", Message = "System.Exception: key sk_test_abc123 rejected" } },
+                    Failures = { new TestRunFailure { Project = "p", Kind = TestRunKind.Integration, Test = "T.M https://u:pw@x", Message = "System.Exception: key sk_test_abc1234567 rejected" } },
                 };
                 TestRunRecord record = JsonTestRunWriter.Build(new[] { result }, new TestRunIdentity("o/n", "c", null), DateTimeOffset.UnixEpoch, AppContext.BaseDirectory);
-                return new RedactedOutcome(redacted, record, FailureTextRedactor.Redact(null));
+                string longText = new string('a', FailureTextRedactor.MaxLength + 500);
+                return new RedactedOutcome(redacted, record, FailureTextRedactor.Redact(null), FailureTextRedactor.Redact(longText)!.Length);
             })
         .TheTest
         .ShouldPass<RedactedOutcome>((because, _, outcome) =>
         {
-            string[] r = outcome.Texts;
-            because.ItsTrue($"URL user:password is masked ({r[0]})", r[0] == "HttpRequestException: GET https://***@host.example/x failed");
-            because.ItsTrue($"a URL token as user info is masked ({r[1]})", r[1] == "GET https://***@github.com/o/n failed");
-            because.ItsTrue($"a secret query value is masked and the rest kept ({r[2]})", r[2] == "GET https://api.example/v1?a=1&access_token=***&b=2 failed");
-            because.ItsTrue($"a connection-string Password is masked ({r[3]})", r[3] == "open failed: Host=db;Username=app;Password=***;Database=x");
-            because.ItsTrue($"a quoted Pwd is masked ({r[4]})", r[4] == "Server=db;Pwd=***;");
-            because.ItsTrue($"a Bearer token is masked ({r[5]})", r[5] == "401 for Authorization: Bearer ***");
-            because.ItsTrue($"well-known token prefixes are masked ({r[6]})", r[6] == "token *** and *** and *** and ***");
-            because.ItsTrue("text with no credential is unchanged", r[7] == "System.Exception: 9 is NOT 10");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                because.ItsTrue($"case {i} is redacted to the expected text ({outcome.Texts[i]})", outcome.Texts[i] == expected[i]);
+            }
             because.ItsTrue("null stays null", outcome.NullResult is null);
-            because.ItsTrue($"Build redacts a failure's message ({outcome.Record.Failures[0].Message})", outcome.Record.Failures[0].Message == "System.Exception: key *** rejected");
-            because.ItsTrue($"Build redacts a project's explanation ({outcome.Record.Projects[0].Explanation})", outcome.Record.Projects[0].Explanation is not null && !outcome.Record.Projects[0].Explanation!.Contains("pw@") && outcome.Record.Projects[0].Explanation!.Contains("https://***@db.example"));
+            because.ItsTrue($"text longer than MaxLength is cut before the scan ({outcome.LongLength})", outcome.LongLength == FailureTextRedactor.MaxLength);
+            because.ItsTrue($"Build redacts a failure's message ({outcome.Record.Failures[0].Message})", outcome.Record.Failures[0].Message == "System.Exception: key [redacted] rejected");
+            because.ItsTrue($"Build redacts a failure's test name ({outcome.Record.Failures[0].Test})", outcome.Record.Failures[0].Test == "T.M https://[redacted]@x");
+            because.ItsTrue($"Build redacts a project's explanation ({outcome.Record.Projects[0].Explanation})", outcome.Record.Projects[0].Explanation is not null && !outcome.Record.Projects[0].Explanation!.Contains("pw@") && outcome.Record.Projects[0].Explanation!.Contains("https://[redacted]@db.example"));
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -412,7 +447,7 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
 
     private sealed record MappingOutcome(TestRunKind[] Kinds, string[] Repos, string[] Paths);
 
-    private sealed record RedactedOutcome(string[] Texts, TestRunRecord Record, string? NullResult);
+    private sealed record RedactedOutcome(string[] Texts, TestRunRecord Record, string? NullResult, int LongLength);
 
     private sealed record CoverageOutcome(string[] Paths);
 

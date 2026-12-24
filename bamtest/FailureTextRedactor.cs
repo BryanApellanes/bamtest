@@ -1,32 +1,53 @@
+using System;
 using System.Text.RegularExpressions;
 
 namespace BamTest
 {
     /// <summary>
     /// Removes credentials from test failure text before it leaves the build host in a <c>bam-test-run/1</c> record
-    /// (bamtest#10, bamtest#16's security review). A record is copied into a product image and committed to a results
-    /// repository whose history isn't rewritten, so a token echoed by a failing integration test would otherwise need
-    /// rotating. No <c>Bam.*</c> library has a redaction primitive yet, so this one lives in bamtest; it could move into
-    /// the framework once something else needs it.
+    /// (bamtest#10). A record is copied into a product image and committed to a results repository whose history isn't
+    /// rewritten, so a token echoed by a failing integration test would otherwise need rotating.
+    /// <para>
+    /// The plain-text credential shapes and their bounds mirror bambot's <c>Bam.Ai.Sessions.AuditRedactor</c>
+    /// (<c>RemoveCredentialShapes</c>): the same <see cref="Mask"/>, the same patterns for PEM private keys, Authorization
+    /// and cookie headers, Bearer tokens, URL user info, secret-named <c>name=value</c> and <c>"name": "value"</c> pairs,
+    /// well-known key shapes and JWTs, a 250 ms timeout on every pattern, a length cap before the scan, and a fail-closed
+    /// result when a scan times out. bamtest can't reference bambot, so the patterns are copied here until the scan moves
+    /// into a framework library both can use (bam.base#87); keep the two in step until then.
+    /// </para>
     /// </summary>
     public static class FailureTextRedactor
     {
         /// <summary>
-        /// What every redacted value is replaced with.
+        /// What every redacted value is replaced with: <c>AuditRedactor.Placeholder</c>.
         /// </summary>
-        public const string Mask = "***";
-
-        private static readonly Regex UrlUserInfo = new Regex(@"(?<scheme>\b[a-zA-Z][a-zA-Z0-9+.\-]*://)[^/\s@]+@", RegexOptions.Compiled);
-        private static readonly Regex SecretQueryValue = new Regex(@"(?<key>[?&](?:access_token|token|password|pwd|secret|key|api_key|apikey)=)[^&#\s]+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex ConnectionStringPassword = new Regex(@"(?<key>\b(?:Password|Pwd)\s*=\s*)(?:""[^""]*""|'[^']*'|[^;\s]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex BearerToken = new Regex(@"(?<key>\bBearer\s+)[A-Za-z0-9\-._~+/]+=*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex KnownTokenPrefix = new Regex(@"\b(?:ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|sk_live_|sk_test_|rk_live_|rk_test_|whsec_)[A-Za-z0-9_]+", RegexOptions.Compiled);
+        public const string Mask = "[redacted]";
 
         /// <summary>
-        /// The text with credentials masked: URL user info (<c>scheme://user:pass@</c>, <c>scheme://token@</c>), the
-        /// values of secret-named query parameters, connection-string <c>Password=</c>/<c>Pwd=</c> values, <c>Bearer</c>
-        /// tokens, and tokens with a well-known prefix (GitHub <c>ghp_</c> and kin, Stripe <c>sk_live_</c>,
-        /// <c>sk_test_</c>, <c>whsec_</c>). The key or scheme stays so a reader still sees what was there. Null stays null.
+        /// The most characters scanned. Longer text is cut to this before the scan, so one huge line can't make the scan
+        /// slow. A failure message is already one line of at most 300 characters (bam.test's <c>FailedTest</c>).
+        /// </summary>
+        public const int MaxLength = 16 * 1024;
+
+        private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
+
+        private static readonly Regex PemPrivateKey = Pattern(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)");
+        private static readonly Regex AuthorizationHeader = Pattern(@"(?i)(?<name>\b(?:(?:proxy-)?authorization|set-cookie|cookie))(?<sep>[""']?\s*[:=]\s*)(?!\[redacted\](?:[\s;,&""'}\]]|$))(?:\[(?:""(?:[^""\\]|\\.){0,4096}""|'[^']{0,4096}'|(?>[^\]""'\r\n]+)){0,64}\](?=\s*(?:[,;}\r\n]|$))|\[[^\r\n]*|""[^""]*""?|'[^']*'?|[^\r\n""'}]+)");
+        private static readonly Regex Bearer = Pattern(@"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}");
+        private static readonly Regex Basic = Pattern(@"(?i)\bbasic\s+[A-Za-z0-9+/]{8,}={0,2}");
+        // AuditRedactor's UrlUserInfo needs user:password; this one also takes a bare token as user info, up to the last
+        // '@' before the host, with the scheme capped so the scan stays linear.
+        private static readonly Regex UrlUserInfo = Pattern(@"(?<scheme>\b[a-zA-Z][a-zA-Z0-9+.\-]{0,31}://)[^/\s]*@");
+        private static readonly Regex NamedSecret = Pattern(@"(?i)(?<![A-Za-z0-9_.-])(?<name>[A-Za-z0-9_.-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*|(?:[A-Za-z0-9_.-]*[_.-])?pass|(?-i:[A-Za-z0-9]*[a-z0-9]Pass))(?<sep>[""']?\s*[=:]\s*)(?!\[redacted\](?:[\s;,&""'}\]]|$))(?:\[redacted\][^\s;,&""'}\]]+|""[^""]*""?|'[^']*'?|[^\s;,&""'}\]]+)");
+        // Signed-URL and storage-connection values whose names NamedSecret doesn't match.
+        private static readonly Regex SignatureValue = Pattern(@"(?i)(?<key>(?:[?&;](?:sig|signature|key)|\bAccountKey|\bSharedAccessSignature)=)(?!\[redacted\])[^&;#\s""']+");
+        private static readonly Regex KnownKeyShapes = Pattern(@"\b(?:(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abposr]-[A-Za-z0-9-]{10,}|shp(?:at|ss|ca|pa)_[A-Za-z0-9]{16,})");
+        private static readonly Regex Jwt = Pattern(@"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}");
+
+        /// <summary>
+        /// The text with credentials replaced by <see cref="Mask"/>, keeping the name or scheme so a reader still sees what
+        /// was there. Text longer than <see cref="MaxLength"/> is cut first. If any pattern times out, the whole text is
+        /// replaced by <see cref="Mask"/>: a record never keeps text it couldn't finish checking. Null stays null.
         /// </summary>
         /// <param name="text">The failure text.</param>
         /// <returns>The redacted text.</returns>
@@ -36,12 +57,26 @@ namespace BamTest
             {
                 return text;
             }
-            string result = UrlUserInfo.Replace(text, m => m.Groups["scheme"].Value + Mask + "@");
-            result = SecretQueryValue.Replace(result, m => m.Groups["key"].Value + Mask);
-            result = ConnectionStringPassword.Replace(result, m => m.Groups["key"].Value + Mask);
-            result = BearerToken.Replace(result, m => m.Groups["key"].Value + Mask);
-            result = KnownTokenPrefix.Replace(result, Mask);
-            return result;
+            string result = text.Length > MaxLength ? text.Substring(0, MaxLength) : text;
+            try
+            {
+                result = PemPrivateKey.Replace(result, Mask);
+                result = AuthorizationHeader.Replace(result, m => m.Groups["name"].Value + m.Groups["sep"].Value + Mask);
+                result = Bearer.Replace(result, "Bearer " + Mask);
+                result = Basic.Replace(result, "Basic " + Mask);
+                result = UrlUserInfo.Replace(result, m => m.Groups["scheme"].Value + Mask + "@");
+                result = NamedSecret.Replace(result, m => m.Groups["name"].Value + m.Groups["sep"].Value + Mask);
+                result = SignatureValue.Replace(result, m => m.Groups["key"].Value + Mask);
+                result = KnownKeyShapes.Replace(result, Mask);
+                result = Jwt.Replace(result, Mask);
+                return result;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return Mask;
+            }
         }
+
+        private static Regex Pattern(string pattern) => new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.Compiled, Timeout);
     }
 }

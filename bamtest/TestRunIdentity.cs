@@ -135,11 +135,17 @@ namespace BamTest
 
         private static string Git(string directory, string arguments)
         {
+            // A missing directory (a typo in --sln or --dir) has no answer: asking git in the current directory instead
+            // would name whatever checkout bamtest was started from.
+            if (!Directory.Exists(directory))
+            {
+                return string.Empty;
+            }
             try
             {
                 ProcessStartInfo startInfo = new ProcessStartInfo("git", arguments)
                 {
-                    WorkingDirectory = Directory.Exists(directory) ? directory : Environment.CurrentDirectory,
+                    WorkingDirectory = directory,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,

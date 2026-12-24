@@ -38,7 +38,7 @@ namespace BamTest
         /// <paramref name="recordDirectory"/> with <c>/</c> separators, so the record still points at them once the folder
         /// is copied into an image. A coverage file outside the record's directory (or on another drive) is recorded by its
         /// bare file name, with a warning: tracker#69 Q7 copies the coverage next to the record, and a record never carries
-        /// a <c>..</c> or absolute build-host path. Failure messages and explanations pass through
+        /// a <c>..</c> or absolute build-host path. Failure names, messages and explanations pass through
         /// <see cref="FailureTextRedactor"/>.
         /// </summary>
         /// <param name="results">The run's results, across every test switch it ran.</param>
@@ -75,7 +75,7 @@ namespace BamTest
                     DurationMilliseconds = (long)r.Duration.TotalMilliseconds,
                     Explanation = FailureTextRedactor.Redact(r.Explanation)
                 }).ToList(),
-                Failures = list.SelectMany(r => r.Failures).Select(f => f with { Message = FailureTextRedactor.Redact(f.Message) ?? string.Empty }).ToList(),
+                Failures = list.SelectMany(r => r.Failures).Select(f => f with { Test = FailureTextRedactor.Redact(f.Test) ?? string.Empty, Message = FailureTextRedactor.Redact(f.Message) ?? string.Empty }).ToList(),
                 Coverage = coverage
             };
         }
