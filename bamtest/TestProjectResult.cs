@@ -35,8 +35,9 @@ namespace BamTest
         public string? CoverageOutputPath { get; set; }
         /// <summary>
         /// True when the process exited 0, reported no failed test, and printed bam.test's "Test Summary" line. bam.test
-        /// prints that line for every switch it runs, even one with no tests, so a process that exits 0 without it never
-        /// ran its tests (a broken switch, an empty assembly, a Main that returned early) and fails (bamtest#15).
+        /// prints that line for every switch it runs, even one that finds no tests, so a process that exits 0 without it
+        /// never got as far as reporting (a switch it didn't run, a Main that returned early) and fails (bamtest#15). A run
+        /// that prints a "0 passed, 0 failed" summary still passes; refusing those is bam.test#13's question.
         /// </summary>
         public bool Success => ExitCode == 0 && Failed == 0 && SummarySeen;
 
