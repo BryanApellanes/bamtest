@@ -1,0 +1,42 @@
+{
+  "Schema": "bam-test-run/1",
+  "Repo": "BryanApellanes/bambot",
+  "Commit": "0123456789abcdef0123456789abcdef01234567",
+  "FrameworkCommit": "fedcba9876543210fedcba9876543210fedcba98",
+  "CompletedAt": "2026-12-23T17:30:05-06:00",
+  "Projects": [
+    {
+      "Name": "bam.data.tests",
+      "Kind": "Unit",
+      "Passed": 40,
+      "Failed": 1,
+      "Skipped": 2,
+      "ExitCode": 1,
+      "DurationMilliseconds": 1234,
+      "Explanation": null
+    },
+    {
+      "Name": "bam.protocol.tests",
+      "Kind": "Integration",
+      "Passed": 0,
+      "Failed": 0,
+      "Skipped": 0,
+      "ExitCode": 134,
+      "DurationMilliseconds": 2000,
+      "Explanation": "exit 134; no Test Summary line; no test line printed"
+    }
+  ],
+  "Failures": [
+    {
+      "Project": "bam.data.tests",
+      "Kind": "Unit",
+      "Test": "Bam.Data.Tests.QueryFilterShould.IncludeBothBounds",
+      "Message": "System.Exception: 9 is NOT 10 \u003Cinclusive\u003E"
+    }
+  ],
+  "Coverage": [
+    "bam.data.tests.coverage.cobertura.xml",
+    "cov/bam.protocol.tests.coverage.cobertura.xml",
+    "bamtk.coverage.cobertura.xml"
+  ]
+}

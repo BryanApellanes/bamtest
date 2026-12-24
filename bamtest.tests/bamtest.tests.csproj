@@ -15,4 +15,8 @@
     <ProjectReference Include="..\bamtest\bamtest.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Golden\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

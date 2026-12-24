@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Bam.Test;
 
 namespace BamTest
 {
@@ -17,7 +18,7 @@ namespace BamTest
     public class TestOutputTracker
     {
         private static readonly Regex SummaryRegex = new Regex(
-            @"Test Summary:\s*(\d+)\s*passed,\s*(\d+)\s*failed",
+            @"Test Summary:\s*(\d+)\s*passed,\s*(\d+)\s*failed(?:,\s*(\d+)\s*skipped)?",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // bam.test prints "Testing when a <type> <description> passed" (or failed) as each unit test ends.
@@ -50,12 +51,19 @@ namespace BamTest
                 {
                     _result.Passed = passed;
                     _result.Failed = failed;
+                    _result.Skipped = match.Groups[3].Success
+                        && int.TryParse(match.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int skipped) ? skipped : 0;
                     _result.SummarySeen = true;
                     _result.OutputAfterSummary = false;
                     _result.LastOutputLine = Strip(line);
                     return;
                 }
                 Remember(line);
+                TestRunFailure? failure = ParseFailure(line, _result.ProjectName, _result.Kind);
+                if (failure is not null)
+                {
+                    _result.Failures.Add(failure);
+                }
                 string trimmed = Strip(line);
                 if (trimmed.StartsWith(TestLinePrefix, StringComparison.Ordinal))
                 {
@@ -95,6 +103,33 @@ namespace BamTest
                     _result.OutputAfterSummary = true;
                 }
             }
+        }
+
+        /// <summary>
+        /// Reads one of bam.test's <c>Failed: &lt;Type&gt;.&lt;Method&gt;: &lt;ExceptionType&gt;: &lt;message&gt;</c> lines
+        /// (<see cref="FailedTest.SummaryLine"/>) into a failure, or returns null for any other line. The prefix must start
+        /// the line: an assertion's text that merely quotes such a line is indented and is not a failure. The test name runs
+        /// to the first <c>": "</c>, which a <see cref="TestNames"/> name never contains; the rest is the message.
+        /// </summary>
+        /// <param name="line">A line of the process's standard output.</param>
+        /// <param name="project">The project the process is running.</param>
+        /// <param name="kind">The kind of tests the process is running.</param>
+        /// <returns>The failure, or null.</returns>
+        public static TestRunFailure? ParseFailure(string line, string project, TestRunKind kind)
+        {
+            if (line is null || !line.StartsWith(FailedTest.SummaryPrefix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+            string rest = line.Substring(FailedTest.SummaryPrefix.Length).TrimEnd();
+            int separator = rest.IndexOf(": ", StringComparison.Ordinal);
+            string test = separator < 0 ? rest : rest.Substring(0, separator);
+            string message = separator < 0 ? string.Empty : rest.Substring(separator + 2);
+            if (test.Length == 0)
+            {
+                return null;
+            }
+            return new TestRunFailure { Project = project, Kind = kind, Test = test, Message = message };
         }
 
         // bam.test's logger prefixes a line with "[Time(...)]Thread=...~~"; keep what follows the last "~~".

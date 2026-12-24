@@ -24,7 +24,8 @@ namespace BamTest
             var result = new TestProjectResult
             {
                 ProjectPath = csprojPath,
-                ProjectName = projectName
+                ProjectName = projectName,
+                Kind = TestRunKinds.FromSwitch(testSwitch)
             };
 
             string? collectArguments = null;
