@@ -52,6 +52,13 @@ namespace BamTest
         public string? LastTestLine { get; set; }
 
         /// <summary>
+        /// The test that printed bam.test's <c>Starting: &lt;Type&gt;.&lt;Method&gt;</c> line and hasn't yet printed its
+        /// "Testing ..." result line, or null (bamtest#13). When the process crashes or hangs, this names the test that
+        /// was running.
+        /// </summary>
+        public string? TestInFlight { get; set; }
+
+        /// <summary>
         /// The last non-empty line on standard output, or null.
         /// </summary>
         public string? LastOutputLine { get; set; }
@@ -71,8 +78,9 @@ namespace BamTest
         /// <summary>
         /// Why a failed result failed, for the report line (bamtest#13), or null when the result passed or its failed
         /// count already says why. A FAIL with 0 failed tests names the exit code, whether the "Test Summary" line was
-        /// seen, the last test line, the last line of standard output when the summary never came or more output followed
-        /// it, and, for a non-zero exit, the last line of standard error.
+        /// seen, the last test line, the test still in flight (started but with no result line), the last line of
+        /// standard output when the summary never came or more output followed it, and, for a non-zero exit, the last
+        /// line of standard error.
         /// </summary>
         public string? Explanation
         {
@@ -94,8 +102,13 @@ namespace BamTest
                 if (Failed == 0)
                 {
                     parts.Add(LastTestLine is null ? "no test line printed" : $"last test: {Quote(LastTestLine)}");
+                    if (TestInFlight is not null)
+                    {
+                        parts.Add($"test in flight: {Quote(TestInFlight)}");
+                    }
                 }
-                if ((!SummarySeen || OutputAfterSummary) && LastOutputLine is not null && LastOutputLine != LastTestLine)
+                if ((!SummarySeen || OutputAfterSummary) && LastOutputLine is not null && LastOutputLine != LastTestLine
+                    && LastOutputLine != TestStartLine.Prefix + TestInFlight)
                 {
                     parts.Add($"last output: {Quote(LastOutputLine)}");
                 }

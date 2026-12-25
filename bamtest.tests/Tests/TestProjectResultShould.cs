@@ -331,6 +331,83 @@ public class TestProjectResultShould : UnitTestMenuContainer
         }
     }
 
+    [UnitTest]
+    public void NameTheTestInFlightWhenTheProcessCrashedDuringIt()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(
+            new[] { "Starting: Bam.Fixture.WidgetShould.Save", "Testing when a Widget saves passed", "Starting: Bam.Fixture.WidgetShould.Load" },
+            new[] { "Unhandled exception. System.StackOverflowException" },
+            -1073741571)))
+        .When<TrackedRun>("runs a project that finishes one test, starts a second and crashes in it", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("the second test is in flight, got " + outcome.Result.TestInFlight, outcome.Result.TestInFlight == "Bam.Fixture.WidgetShould.Load");
+            because.ItsTrue("the report names it once, without repeating its start line as the last output, got " + outcome.Line,
+                outcome.Line == "x.tests: [FAIL] 0 passed, 0 failed (0.0s) (exit -1073741571; no Test Summary line; last test: \"Testing when a Widget saves passed\""
+                + "; test in flight: \"Bam.Fixture.WidgetShould.Load\"; last error: \"Unhandled exception. System.StackOverflowException\")");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void LeaveNoTestInFlightOnceItsResultLineCame()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { "Starting: Bam.Fixture.WidgetShould.Save", LastTest, SummaryLine }, new string[0], 3)))
+        .When<TrackedRun>("runs a project whose one test starts and passes, then exits 3", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("nothing is in flight", outcome.Result.TestInFlight is null);
+            because.ItsTrue("the report is unchanged by the start line, got " + outcome.Line,
+                outcome.Line == "x.tests: [FAIL] 52 passed, 0 failed (0.0s) (exit 3; last test: \"" + LastTest + "\")");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void IgnoreLinesThatOnlyLookLikeAStartLine()
+    {
+        After.Setup(reg => reg.Set(new TrackedRun(new[]
+        {
+            "Starting: Bam.Fixture.WidgetShould.Save", LastTest,
+            "Starting: the server on port 5000",
+            "Starting: Bam.Fixture.WidgetShould.Load now",
+            "\tStarting: Bam.Fixture.WidgetShould.Indented",
+            "Starting: NoDotHere",
+            "Starting: Bam.Fixture.WidgetShould.",
+        }, new string[0], 1)))
+        .When<TrackedRun>("runs a project whose test prints lines that begin like bam.test's start line but aren't one", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("no look-alike is taken for a start line, got " + outcome.Result.TestInFlight, outcome.Result.TestInFlight is null);
+            because.ItsTrue("the report names no test in flight, got " + outcome.Line, !outcome.Line.Contains("test in flight"));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void NameTheTestInFlightInARealProcessThatCrashedDuringIt()
+    {
+        After.Setup(reg => reg.Set(new FixtureRun(RunnerFixture.CrashInTest)))
+        .When<FixtureRun>("runs a real test process that finishes one test and crashes in the second", (run, reg) => RunFixture(run))
+        .TheTest
+        .ShouldPass<TestProjectResult>((because, result) =>
+        {
+            string line = result.Describe("fx");
+            because.ItsTrue("the runner tracked the second test as in flight, got " + result.TestInFlight, result.TestInFlight == RunnerFixture.InFlightTest);
+            because.ItsTrue("the report line names it, got " + line,
+                line.EndsWith("(exit 134; no Test Summary line; last test: \"" + RunnerFixture.TestLine + "\"; test in flight: \""
+                    + RunnerFixture.InFlightTest + "\"; last error: \"" + RunnerFixture.CrashLine + "\")", StringComparison.Ordinal));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
     private static DescribedOutcome Track(TrackedRun run)
     {
         TestProjectResult result = new TestProjectResult { ProjectName = "x.tests" };

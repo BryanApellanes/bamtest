@@ -24,6 +24,13 @@ namespace BamTest
         // bam.test prints "Testing when a <type> <description> passed" (or failed) as each unit test ends.
         private const string TestLinePrefix = "Testing ";
 
+        // bam.test prints "Starting: <Type>.<Method>" before each unit test runs (TestStartLine, bam.test#32). Only that
+        // exact shape counts: a dotted name ending in a method name, with nothing after it, so a test's own output that
+        // happens to begin "Starting: " isn't taken for one (bamtest#13).
+        private static readonly Regex StartLineRegex = new Regex(
+            @"^" + Regex.Escape(TestStartLine.Prefix) + @"(?<name>[\p{L}_][\p{L}\p{N}_.+`]*\.[\p{L}_][\p{L}\p{N}_]*)$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         private readonly object _sync = new object();
         private readonly TestProjectResult _result;
 
@@ -68,6 +75,16 @@ namespace BamTest
                 if (trimmed.StartsWith(TestLinePrefix, StringComparison.Ordinal))
                 {
                     _result.LastTestLine = trimmed;
+                    // The test that started has reported its result, so nothing is in flight.
+                    _result.TestInFlight = null;
+                    return;
+                }
+                // Matched against the line as printed: bam.test writes it flush left, so an indented look-alike in a test's
+                // own output doesn't count.
+                Match start = StartLineRegex.Match(line.TrimEnd());
+                if (start.Success)
+                {
+                    _result.TestInFlight = start.Groups["name"].Value;
                 }
             }
         }

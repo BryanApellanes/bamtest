@@ -13,6 +13,7 @@ public static class RunnerFixture
     public const string CrashAfterSummary = "crash-after-summary";
     public const string FailOne = "fail-one";
     public const string SilentExit0 = "silent-exit-0";
+    public const string CrashInTest = "crash-in-test";
 
     public const string TestLine = "Testing when a RunnerFixture runs its one test passed";
     public const string CrashLine = "Unhandled exception. System.InvalidOperationException: fixture crash";
@@ -20,6 +21,8 @@ public static class RunnerFixture
     public const string FailedLine = "Failed: Bam.Fixture.WidgetShould.ParseAName: System.InvalidOperationException: expected Widget but was null";
     public const string QuotedFailedLine = "\tand the line is named (Failed: Bam.Fixture.Other.Quoted: System.Exception: only quoted)";
     public const string FailOneSummaryLine = "Test Summary: 1 passed, 1 failed, 2 skipped";
+    public const string FirstStartLine = "Starting: Bam.Fixture.RunnerFixtureShould.RunItsOneTest";
+    public const string InFlightTest = "Bam.Fixture.RunnerFixtureShould.CrashInTheSecond";
 
     public static int Run(string mode)
     {
@@ -45,6 +48,13 @@ public static class RunnerFixture
                 System.Console.Out.WriteLine(FailOneSummaryLine);
                 System.Console.Out.WriteLine(FailedLine);
                 return 1;
+            case CrashInTest:
+                // bam.test's start line before each test (bam.test#32): the first test finishes, the second crashes.
+                System.Console.Out.WriteLine(FirstStartLine);
+                System.Console.Out.WriteLine(TestLine);
+                System.Console.Out.WriteLine("Starting: " + InFlightTest);
+                System.Console.Error.WriteLine(CrashLine);
+                return 134;
             case SilentExit0:
                 // A process whose tests never ran: no test line, no summary, and a clean exit (bamtest#15).
                 return 0;
