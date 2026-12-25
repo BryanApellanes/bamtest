@@ -368,6 +368,39 @@ public class TestProjectResultShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void LeaveNoTestInFlightOnceTheSummaryCame()
+    {
+        // A test that checks by throwing prints no "Testing ..." line; the summary still proves it finished.
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { "Starting: Bam.Fixture.WidgetShould.Throws", "PASSED: widget round trip", SummaryLine }, new string[0], 3)))
+        .When<TrackedRun>("runs a project whose last test prints no result line, then the summary, then exits 3", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("nothing is in flight after the summary, got " + outcome.Result.TestInFlight, outcome.Result.TestInFlight is null);
+            because.ItsTrue("the report blames no test, got " + outcome.Line, !outcome.Line.Contains("test in flight"));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void KeepTheLastOutputWhenAFailedCountHidesTheTestInFlight()
+    {
+        // Failed > 0, exit 0, and output after the summary that ends in a start line: "test in flight" isn't shown, so
+        // the last output must be.
+        After.Setup(reg => reg.Set(new TrackedRun(new[] { LastTest, SummaryLine.Replace("52 passed, 0 failed", "50 passed, 2 failed"), "Starting: Bam.Fixture.WidgetShould.Cleanup" }, new string[0], 0)))
+        .When<TrackedRun>("runs a project with two failed tests that exits 0 and starts another test after the summary", (run, reg) => Track(run))
+        .TheTest
+        .ShouldPass<DescribedOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("the report still names the last output, got " + outcome.Line,
+                outcome.Line.Contains("last output: \"Starting: Bam.Fixture.WidgetShould.Cleanup\""));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void IgnoreLinesThatOnlyLookLikeAStartLine()
     {
         After.Setup(reg => reg.Set(new TrackedRun(new[]

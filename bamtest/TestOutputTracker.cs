@@ -62,6 +62,9 @@ namespace BamTest
                         && int.TryParse(match.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int skipped) ? skipped : 0;
                     _result.SummarySeen = true;
                     _result.OutputAfterSummary = false;
+                    // Every test has finished once the counts print, including one that reports by throwing and so never
+                    // prints a "Testing ..." line.
+                    _result.TestInFlight = null;
                     _result.LastOutputLine = Strip(line);
                     return;
                 }
@@ -75,7 +78,9 @@ namespace BamTest
                 if (trimmed.StartsWith(TestLinePrefix, StringComparison.Ordinal))
                 {
                     _result.LastTestLine = trimmed;
-                    // The test that started has reported its result, so nothing is in flight.
+                    // The test that started has reported its result, so nothing is in flight. Any "Testing " line clears
+                    // it, including a test's own output that begins that way: a look-alike can only make bamtest report
+                    // nothing in flight, never blame the wrong test.
                     _result.TestInFlight = null;
                     return;
                 }

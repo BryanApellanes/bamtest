@@ -54,7 +54,8 @@ namespace BamTest
         /// <summary>
         /// The test that printed bam.test's <c>Starting: &lt;Type&gt;.&lt;Method&gt;</c> line and hasn't yet printed its
         /// "Testing ..." result line, or null (bamtest#13). When the process crashes or hangs, this names the test that
-        /// was running.
+        /// was running. Strictly it's the last test started: a test that checks by throwing prints no result line, so it
+        /// stays here until the next start line or the "Test Summary" line, which clears it.
         /// </summary>
         public string? TestInFlight { get; set; }
 
@@ -107,8 +108,10 @@ namespace BamTest
                         parts.Add($"test in flight: {Quote(TestInFlight)}");
                     }
                 }
+                // The last output is left out when it only repeats the in-flight test's start line, and only when that
+                // test is shown above (Failed == 0).
                 if ((!SummarySeen || OutputAfterSummary) && LastOutputLine is not null && LastOutputLine != LastTestLine
-                    && LastOutputLine != TestStartLine.Prefix + TestInFlight)
+                    && !(Failed == 0 && TestInFlight is not null && LastOutputLine == TestStartLine.Prefix + TestInFlight))
                 {
                     parts.Add($"last output: {Quote(LastOutputLine)}");
                 }
