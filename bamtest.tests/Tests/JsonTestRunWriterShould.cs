@@ -34,6 +34,45 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void WriteWhetherEachProjectSucceeded()
+    {
+        When.A<JsonTestRunWriter>("builds the golden run, which has a failure, a crash and a no-summary exit 0 (bamtest#21)",
+            new JsonTestRunWriter(),
+            (writer) => GoldenRecord())
+        .TheTest
+        .ShouldPass<TestRunRecord>((because, _, record) =>
+        {
+            TestProjectRun noSummary = record.Projects.Single(p => p.Name == "bam.base.tests");
+            because.ItsTrue("every project carries Succeeded", record.Projects.All(p => p.Succeeded is not null));
+            because.ItsTrue("the failing and crashed projects didn't succeed", record.Projects.Where(p => p.Name != "bam.base.tests").All(p => p.Succeeded == false && !p.Passes));
+            because.ItsTrue($"the no-summary exit 0 has clean counts but didn't succeed, and reads as a failure ({noSummary.Explanation})",
+                noSummary.ExitCode == 0 && noSummary.Failed == 0 && noSummary.Succeeded == false && !noSummary.Passes);
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void MarkAPassingProjectSucceeded()
+    {
+        When.A<JsonTestRunWriter>("builds a run whose one project passed (bamtest#21)",
+            new JsonTestRunWriter(),
+            (writer) => JsonTestRunWriter.Build(
+                new[] { new TestProjectResult { ProjectName = "bam.ok.tests", Kind = TestRunKind.Unit, Passed = 5, ExitCode = 0, SummarySeen = true, Duration = TimeSpan.FromSeconds(1) } },
+                new TestRunIdentity("BryanApellanes/bamtest", "0123456789abcdef0123456789abcdef01234567", null),
+                new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero),
+                Path.GetTempPath(),
+                null))
+        .TheTest
+        .ShouldPass<TestRunRecord>((because, _, record) =>
+        {
+            because.ItsTrue("a passing project is written as succeeded and reads as a pass", record.Projects[0].Succeeded == true && record.Projects[0].Passes);
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void WriteTheFileAtomicallyAsUtf8WithoutABom()
     {
         When.A<JsonTestRunWriter>("writes a record into a new directory",
@@ -63,7 +102,7 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
         {
             because.ItsTrue("the file starts with '{', with no byte-order mark", outcome.Bytes.Length > 0 && outcome.Bytes[0] == (byte)'{');
             because.ItsTrue("the file holds exactly the serialized text", Encoding.UTF8.GetString(outcome.Bytes) == outcome.Expected);
-            because.ItsTrue("the file reads back as the same run", outcome.Read.Commit == "0123456789abcdef0123456789abcdef01234567" && outcome.Read.Failures.Count == 1 && outcome.Read.Projects.Count == 2);
+            because.ItsTrue("the file reads back as the same run", outcome.Read.Commit == "0123456789abcdef0123456789abcdef01234567" && outcome.Read.Failures.Count == 1 && outcome.Read.Projects.Count == 3);
             because.ItsTrue("no temporary file is left behind", !outcome.TemporaryLeft);
         })
         .SoBeHappy()
@@ -384,7 +423,8 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
     /// <summary>
     /// The fixed run the golden file pins: two projects of different kinds, one failure, per-project and merged coverage
     /// files relative to the record's directory, a framework commit, a non-UTC completion time, a failure whose count
-    /// explains it (no explanation) and a crash that needs one.
+    /// explains it (no explanation), a crash that needs one, and a project that exited 0 without its "Test Summary" line,
+    /// whose counts look clean but which didn't pass (bamtest#21).
     /// </summary>
     private static TestRunRecord GoldenRecord()
     {
@@ -412,8 +452,19 @@ public class JsonTestRunWriterShould : UnitTestMenuContainer
             Duration = TimeSpan.FromSeconds(2),
             CoverageOutputPath = Path.Combine(directory, "cov", "bam.protocol.tests.coverage.cobertura.xml"),
         };
+        TestProjectResult noSummary = new TestProjectResult
+        {
+            ProjectName = "bam.base.tests",
+            Kind = TestRunKind.Unit,
+            Passed = 3,
+            Failed = 0,
+            ExitCode = 0,
+            SummarySeen = false,
+            LastTestLine = "Passed: Bam.Base.Tests.ConfigShould.Load",
+            Duration = TimeSpan.FromMilliseconds(500),
+        };
         return JsonTestRunWriter.Build(
-            new[] { data, protocol },
+            new[] { data, protocol, noSummary },
             new TestRunIdentity("BryanApellanes/bambot", "0123456789abcdef0123456789abcdef01234567", "fedcba9876543210fedcba9876543210fedcba98"),
             new DateTimeOffset(2026, 12, 23, 17, 30, 5, TimeSpan.FromHours(-6)),
             directory,

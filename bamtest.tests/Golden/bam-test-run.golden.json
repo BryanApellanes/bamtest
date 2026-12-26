@@ -13,7 +13,8 @@
       "Skipped": 2,
       "ExitCode": 1,
       "DurationMilliseconds": 1234,
-      "Explanation": null
+      "Explanation": null,
+      "Succeeded": false
     },
     {
       "Name": "bam.protocol.tests",
@@ -23,7 +24,19 @@
       "Skipped": 0,
       "ExitCode": 134,
       "DurationMilliseconds": 2000,
-      "Explanation": "exit 134; no Test Summary line; no test line printed"
+      "Explanation": "exit 134; no Test Summary line; no test line printed",
+      "Succeeded": false
+    },
+    {
+      "Name": "bam.base.tests",
+      "Kind": "Unit",
+      "Passed": 3,
+      "Failed": 0,
+      "Skipped": 0,
+      "ExitCode": 0,
+      "DurationMilliseconds": 500,
+      "Explanation": "no Test Summary line; last test: \u0022Passed: Bam.Base.Tests.ConfigShould.Load\u0022",
+      "Succeeded": false
     }
   ],
   "Failures": [

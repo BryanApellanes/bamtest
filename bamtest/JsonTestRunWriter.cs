@@ -73,7 +73,9 @@ namespace BamTest
                     Skipped = r.Skipped,
                     ExitCode = r.ExitCode,
                     DurationMilliseconds = (long)r.Duration.TotalMilliseconds,
-                    Explanation = FailureTextRedactor.Redact(r.Explanation)
+                    Explanation = FailureTextRedactor.Redact(r.Explanation),
+                    // A no-summary exit 0 has clean counts but didn't pass (bam.test#36, bamtest#21).
+                    Succeeded = r.Success
                 }).ToList(),
                 Failures = list.SelectMany(r => r.Failures).Select(f => f with { Test = FailureTextRedactor.Redact(f.Test) ?? string.Empty, Message = FailureTextRedactor.Redact(f.Message) ?? string.Empty }).ToList(),
                 Coverage = coverage
